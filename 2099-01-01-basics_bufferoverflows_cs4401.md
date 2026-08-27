@@ -3,7 +3,7 @@ title: "Lecture Notes: Basics of Buffer Overflows (CS4401)"
 date: 2099-01-01 02:00:00
 categories: notes lecture
 layout: post
-challenges: stack0r-64 stack1r-64 stack2r-64 stack0r-guessdown stack2r-warp-drive
+challenges: stack0r-64 stack1r-64 stack2r-64 stack0r-guessdown stack1r-transponder stack2r-warp-drive
 ---
 
 Over the first few lectures, we use the same basic memory-safety bug to build a
@@ -204,6 +204,55 @@ print(p.recvall().decode(errors='replace'))
 This keeps input construction in the exploit script and makes the distinction
 between Python text and bytes explicit. Prefer byte-oriented exploit code over
 shell quoting tricks once a payload contains packed values.
+
+### Recovering a structure layout from debug types
+
+`stack1r-transponder` removes the source-level layout but retains the compiler's
+debug type information. This is a GDB exercise rather than an assembly-reading
+exercise. Begin by searching for packet-related functions:
+
+```gdb
+info functions packet
+```
+
+After breaking at the function that receives the packet, GDB can identify the
+argument and its type:
+
+```gdb
+break receive_packet
+run
+info args
+whatis packet
+```
+
+The `/o` form of `ptype` displays member offsets, member sizes, and
+compiler-inserted alignment holes. `sizeof` gives the complete frame size:
+
+```gdb
+ptype /o *packet
+p sizeof(*packet)
+```
+
+Confirm the reported layout by printing member addresses and subtracting the
+packet's base address. Do not assume that adjacent declarations imply adjacent
+bytes; a compiler may insert padding to satisfy alignment requirements.
+`volatile` affects accesses to an object, not the placement of structure
+members.
+
+At the validation function, examine one location through several
+interpretations:
+
+```gdb
+p/x packet->code.value
+x/4bx &packet->code
+x/4cb &packet->code
+```
+
+The first command interprets four bytes as an integer. The other commands show
+the same memory as individual hexadecimal bytes and characters. Record the
+layout before constructing the payload with `p16()`, `p32()`, and `flat()`.
+The service supplies new values for three rounds, so the solution must parse
+the prompts and send exact binary frames rather than reuse a static string.
 
 ## `stack2`: Function Pointers and Control Flow
 
