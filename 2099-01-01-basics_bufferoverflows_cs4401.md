@@ -209,50 +209,65 @@ shell quoting tricks once a payload contains packed values.
 
 `stack1r-transponder` removes the source-level layout but retains the compiler's
 debug type information. This is a GDB exercise rather than an assembly-reading
-exercise. Begin by searching for packet-related functions:
+exercise. The following commands are useful for exploring names and types that
+the compiler recorded:
 
 ```gdb
-info functions packet
-```
-
-After breaking at the function that receives the packet, GDB can identify the
-argument and its type:
-
-```gdb
-break receive_packet
-run
+info functions
+break FUNCTION
 info args
-whatis packet
+whatis EXPRESSION
+ptype /o TYPE-OR-EXPRESSION
+p sizeof(EXPRESSION)
 ```
 
-The `/o` form of `ptype` displays member offsets, member sizes, and
-compiler-inserted alignment holes. `sizeof` gives the complete frame size:
+Start by searching the available function names for terms related to the data
+the program receives. A breakpoint at a relevant function lets `info args`
+show the names and values of its arguments. Use `whatis` to determine what those
+arguments point to, then experiment with `ptype /o` and `sizeof` on the types
+and expressions you discover.
+
+The `/o` form of `ptype` can report member offsets, member sizes, and
+compiler-inserted alignment holes. Draw the entire object before constructing a
+payload. You can test the drawing by printing member addresses and subtracting
+the object's base address. Do not assume that adjacent declarations imply
+adjacent bytes; a compiler may insert padding to satisfy alignment
+requirements. `volatile` affects accesses to an object, not the placement of
+structure members.
+
+GDB can also display one location through several interpretations. Useful
+commands and format letters include:
 
 ```gdb
-ptype /o *packet
-p sizeof(*packet)
+p/x EXPRESSION
+x/Nbx ADDRESS
+x/Ncb ADDRESS
 ```
 
-Confirm the reported layout by printing member addresses and subtracting the
-packet's base address. Do not assume that adjacent declarations imply adjacent
-bytes; a compiler may insert padding to satisfy alignment requirements.
-`volatile` affects accesses to an object, not the placement of structure
-members.
+Choose an integer or union member in the packet and compare these views. The
+memory does not change when GDB displays it as a hexadecimal integer,
+individual bytes, or characters.
 
-At the validation function, examine one location through several
-interpretations:
+### Receiving changing values with pwntools
 
-```gdb
-p/x packet->code.value
-x/4bx &packet->code
-x/4cb &packet->code
-```
+A pwntools process or remote connection is a tube. Tube receive methods let an
+exploit synchronize with program output instead of relying on fixed delays:
 
-The first command interprets four bytes as an integer. The other commands show
-the same memory as individual hexadecimal bytes and characters. Record the
-layout before constructing the payload with `p16()`, `p32()`, and `flat()`.
-The service supplies new values for three rounds, so the solution must parse
-the prompts and send exact binary frames rather than reuse a static string.
+* `recvuntil(marker)` consumes through a chosen byte string;
+* `recvline()` consumes through the next newline; and
+* both methods return `bytes`, which can be stripped, split, or passed to
+  `int(..., 16)` when they contain hexadecimal text.
+
+Experiment with these methods against a local process and print their return
+values so that you can see which delimiters they consume. For a repeated
+protocol, identify the stable labels and the changing fields, then receive each
+round before constructing its payload.
+
+The transponder accepts fixed-size binary frames. Review the difference between
+`send()` and `sendline()` and account for any byte a helper appends. A byte left
+on the connection after one frame becomes part of the next frame. Record the
+GDB-derived layout before constructing each frame with `p16()`, `p32()`, and
+`flat()`.
 
 ## `stack2`: Function Pointers and Control Flow
 
