@@ -146,6 +146,43 @@ With this alias, you can connect to the server by simply typing `cs4401shell`. I
 
 I’ve already set up the course shell server with most of the tools you’ll need to solve the challenges. However, there are a few additional steps you’ll need to take to complete your shell account.
 
+#### Fixing GDB and GEF Colors
+
+Some terminals render the standard ANSI blue as a very dark blue. Against a
+black background, this can make addresses printed by GDB and register names in
+GEF difficult to read. I recommend replacing those blue elements with bold
+cyan and displaying changed registers in bold yellow.
+
+Start GDB and run the following commands at the GEF prompt:
+
+```gdb
+set style address foreground cyan
+set style address intensity bold
+
+gef config theme.registers_register_name "cyan bold"
+gef config theme.dereference_register_value "cyan bold"
+gef config theme.table_heading "cyan bold"
+gef config theme.context_title_message "cyan bold"
+gef config theme.registers_value_changed "yellow bold"
+gef save
+```
+
+The `gef save` command stores the GEF settings in `~/.gef.rc`, so the register
+and context colors will persist. GDB's address style is configured separately.
+To make that part persistent, add these lines to `~/.gdbinit` on the course
+shell server:
+
+```gdb
+set style address foreground cyan
+set style address intensity bold
+```
+
+Restart GDB after editing `~/.gdbinit`. You can inspect the active settings at
+any time with `show style address` and `gef config theme`. See the
+[GDB output-styling documentation](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Output-Styling.html)
+and the [GEF configuration documentation](https://hugsy.github.io/gef/commands/config/)
+for additional customization options.
+
 #### Setting Up Tmux
 
 Next, we’ll configure Tmux to automatically start whenever you connect to the shell server. Tmux is a terminal multiplexer that allows you to manage multiple terminal sessions within a single window. By setting this up, you gain some important features like the ability to resume shell sessions automatically and the convenience of launching a debug session directly from your exploit scripts.
@@ -178,6 +215,33 @@ which is what I use during lecture. It also enables mouse support, gives you
 `h`, `j`, `k`, and `l` shortcuts for moving between panes, keeps new panes and
 windows in your current directory, increases the scrollback history, and adds a
 status bar with useful system information.
+
+##### Configuring the Pwntools Debugger Layout
+
+Pwntools can open GDB in a new Tmux pane when an exploit script uses
+`gdb.debug()` or `gdb.attach()`. To make that split consistent across all of
+your scripts, create `~/.pwn.conf` on the course shell server with the following
+contents:
+
+```ini
+[context]
+terminal=['tmux', 'split-window', '-h', '-b', '-p', '60']
+```
+
+The options passed to Tmux have the following effects:
+
+- `-h` creates a side-by-side split.
+- `-b` places the newly created GDB/GEF pane to the left of the pane running
+  the pwntools script.
+- `-p 60` gives the GDB/GEF pane 60 percent of the available width. You can
+  change this percentage or omit `-p 60` for a roughly even split.
+
+Pwntools loads this setting automatically when your script imports from
+`pwn`, so you do not need to repeat a `context.terminal` assignment in every
+exploit. The resulting lecture layout keeps GDB/GEF on the left and the
+pwntools program output on the right. Settings that control the contents or
+colors of GEF's context panes are separate; configure those with `gef config`
+and persist them with `gef save`.
 
 **Note on scrolling in Tmux**: Scrolling can be a bit tricky in Tmux. If you’re using the configuration file above, you can scroll by pressing `Ctrl-a` followed by `[` and then using the arrow keys. Press `Esc` to stop scrolling and return to input mode.
 
