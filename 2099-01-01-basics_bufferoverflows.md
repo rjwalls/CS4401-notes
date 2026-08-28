@@ -32,6 +32,13 @@ These challenges use fixed, Docker-built x86-64 binaries so a shell-server upgra
 does not silently change offsets, symbols, libc behavior, or mitigations. Docker
 is only the authoring environment; these are not Docker runtime challenges.
 
+Stack 0 and Stack 1 use the binaries already released for this offering. The
+Stack 2 and Stack 3 lecture problems assign different prebuilt binaries to the
+instructor and to student teams. The vulnerability and solution process remain
+the same, but concrete offsets and code addresses may differ. Recover those
+values from your assigned source or binary rather than copying the values shown
+during lecture.
+
 1. `stack0g-64`: change the target while preserving the adjacent integrity
    field.
 2. `stack0g-guessdown`: infer a changing black-box layout and explain why

@@ -59,9 +59,10 @@ vs. absolute paths, or add command line arguments, or add environment
 variables.
 
 So what's the solution? It depends on the situation. If you are trying to get
-the venerable stack-smashing-plus-shellcode attack to work, then you'll want to
-employ a NOP sled---more details on NOP sleds in the classic paper "Smashing
-the Stack for Fun and Profit". If you have a memory leak, then you can
+the venerable stack-smashing-plus-shellcode attack to work, a NOP sled can
+absorb bounded uncertainty in the target address. The `stack4g-sled-64`
+lecture challenge isolates this technique. A NOP sled does not correct a wrong
+overwrite offset or a non-executable target page. If you have a memory leak, then you can
 (probably) directly figure out the location of the stack based on the contents
 of the leaked memory. **If you have access to the core dump, then you can often
 directly determine the stack layout---we discuss core dumps in another set of
@@ -90,5 +91,4 @@ show environment
 unset env LINES
 unset env COLUMNS
 ```
-
 
