@@ -345,9 +345,8 @@ function-pointer value in memory, step to the indirect call, and watch control
 move to `recalibration`. An exploit is a model of the program that you can test,
 not a collection of guessed constants.
 
-After Stack 2, complete the Ghidra Fundamentals mini-lab with this
-source-provided binary. Then use the same analysis process on
-`stack2r-warp-drive`, where the source is withheld.
+Use the Ghidra Fundamentals note to analyze this source-provided binary, then
+apply the same process to `stack2r-warp-drive`, where the source is withheld.
 
 ## Practical Exploit-Development Workflow
 

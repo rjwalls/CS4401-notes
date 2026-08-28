@@ -11,6 +11,25 @@ Before you read the seminal article, "Smashing the Stack for Fun and Profit,"
 we need to review some important concepts. Here I focus on the first few
 sections of that classic article. I cover the shellcoding sections in a
 separate set of notes.
+
+#### Course Sequence: Stack 3
+
+`stack3g-64` applies the stack-frame material in this note to a saved return
+address. Its local array is not the same size as the earlier challenge arrays,
+and the compiler inserts padding, so calculate the offset with `cyclic`,
+`cyclic_find`, GDB/GEF, and disassembly. Do not reuse an offset from Stack 0,
+Stack 1, or Stack 2.
+
+The challenge also makes stack alignment observable. Returning to the normal
+entry of the repair function repeats its initial `push rbp` and causes an
+alignment-sensitive instruction to fail. Entering immediately after that push
+preserves the alignment expected by the remaining prologue. This introduces
+interior function entry without requiring gadget searching.
+
+`stack3g-dead-air` is the companion challenge. It withholds source and requires
+you to recover a different stack-frame layout, then return through two complete
+functions in order. Model each `leave` and `ret` explicitly, including the fake
+saved-`rbp` words consumed between return addresses.
  
 
 #### Defining Buffers
@@ -111,4 +130,3 @@ Further, the kernel reserves a portion of the address space for itself. On
 32-bit x86 Linux systems, it is common for the first 3 GiB addresses (3 times
 2^30 addresses) to be usable by the process and the last 1 GiB to be reserved
 for the OS. 
-

@@ -3,7 +3,7 @@ title: "Lecture Notes: Basics of Buffer Overflows (CS557)"
 date: 2020-01-01 02:00:00
 categories: notes lecture
 layout: post
-challenges: stack0g-64 stack1g-64 stack2g-64 stack0g-guessdown stack2g-warp-drive
+challenges: stack0g-64 stack1g-64 stack2g-64 stack2g-pie-64 stack3g-64 stack0g-guessdown stack2g-warp-drive stack3g-dead-air
 ---
 
 Over the first few lectures, we are going to jump straight into binary exploitation. We will start with a very simple bug---a stack-based buffer overflow caused by an oversized read---and, somewhat intentionally, keep exploiting essentially that same bug for several challenges.
@@ -39,11 +39,17 @@ is only the authoring environment; these are not Docker runtime challenges.
 3. `stack1g-64`: diagnose transformations across the shell, environment,
    Python bytes, and C strings; construct the newline-containing value directly
    in pwntools.
-4. `stack2g-64`: distinguish ELF offsets from runtime addresses, recover a
+4. `stack2g-64`: use Ghidra to recover a source-withheld structure, calculate
+   its padded function-pointer offset, and redirect a stable non-PIE pointer.
+5. `stack2g-pie-64`: distinguish ELF offsets from runtime addresses, recover a
    PIE base from a leak, and derive the recalibration function in the same
    process.
-5. Complete the Ghidra Fundamentals mini-lab, then independently recover and
-   exploit `stack2g-warp-drive` under ASLR.
+6. `stack2g-warp-drive`: independently combine Ghidra analysis with
+   leak-assisted PIE rebasing.
+7. `stack3g-64`: calculate a saved-return-address offset and preserve stack
+   alignment through interior function entry.
+8. `stack3g-dead-air`: independently recover a different frame layout and
+   return through two functions in order.
 
 The expected deliverable is a repeatable Python exploit script, not a one-off
 terminal command.
@@ -838,17 +844,25 @@ That question generalizes much better than memorizing a particular exploit strin
 * function pointers, code pointers, indirect calls, and `rip`
 * 64-bit pointers and `p64()`
 * `file`, `checksec`, and ELF defenses
-* PIE, ASLR, ELF-relative offsets, and runtime addresses
-* parsing an information leak from the running process
-* `PIE base = runtime leak - ELF symbol offset`
-* rebasing a pwntools `ELF` and deriving `recalibration`
-* using the leak and overwrite in the same process
+* Ghidra import, analysis, decompiler, Listing, symbols, and cross-references
+* source-withheld structure recovery and alignment padding
+* stable non-PIE function addresses
+* PIE, ASLR, ELF-relative offsets, and runtime addresses in `stack2g-pie-64`
+* parsing a leak, rebasing a pwntools `ELF`, and exploiting the same process
 
 So far, our target has been an integer.
 
 That is useful, but it is somewhat limited.
 
 The next step is to overwrite something substantially more powerful: a **function pointer**.
+
+`stack2g-64` withholds source so that static analysis is part of the lecture,
+not a separate exercise after it. Import the supplied unstripped binary into
+Ghidra, use strings and cross-references to locate the input and handler paths,
+and confirm the recovered structure in the Listing and GDB/GEF. Its input array
+contains 53 bytes, but the 64-bit function pointer is aligned at offset 56.
+That padding is one reason to recover and measure layouts rather than deriving
+an exploit offset from an array declaration alone.
 
 A function pointer is a C variable that contains the address of a function.
 
@@ -962,19 +976,30 @@ or from inside GEF:
 checksec
 ```
 
-For the CS557 Stack 2 binary, you should see output resembling:
+For `stack2g-64`, you should see output resembling:
 
 ```text
 Arch:     amd64-64-little
 RELRO:    Full RELRO
 Stack:    No canary found
 NX:       NX enabled
-PIE:      PIE enabled
+PIE:      No PIE
 ```
 
-We will discuss all of these defenses in more detail later.
+The executable code therefore has stable addresses. Use Ghidra, `nm`, GDB, or
+pwntools to recover the address of `recalibration`, then place that 64-bit
+address at the measured function-pointer offset:
 
-For now, concentrate on PIE.
+```python
+from pwn import ELF, flat
+
+elf = ELF('./stack2-64')
+payload = flat({56: elf.symbols['recalibration']})
+```
+
+We will discuss all of these defenses in more detail later. The second Stack 2
+lecture changes one of them: `stack2g-pie-64` enables PIE and adds an
+information leak.
 
 ## PIE and ASLR: The Short Version
 
@@ -1016,7 +1041,7 @@ base + 0x7aa
 
 That is a consequence of the coarse-grained randomization we will discuss in our ASLR notes.
 
-`stack2g-64` provides the runtime address of `diagnostics` as an **information
+`stack2g-pie-64` provides the runtime address of `diagnostics` as an **information
 leak** from the current process. Once we have one known runtime address from the
 executable, fixed symbol offsets let us calculate the PIE base and the runtime
 address of `recalibration`.
@@ -1029,13 +1054,13 @@ It is to start asking:
 
 ## Developing the Exploit Systematically
 
-The graduate challenge gives us everything needed to perform that calculation
+The PIE lecture challenge gives us everything needed to perform that calculation
 in a repeatable exploit:
 
 ```python
 from pwn import ELF, context, flat, p64, remote
 
-context.binary = elf = ELF('./stack2-64')
+context.binary = elf = ELF('./stack2-pie-64')
 diagnostics_offset = elf.symbols['diagnostics']
 
 server = 'SERVER-FROM-PROBLEM-PAGE'
@@ -1049,8 +1074,8 @@ assert pie_base & 0xfff == 0
 elf.address = pie_base
 
 recalibration_runtime = elf.symbols['recalibration']
-payload = flat({64: p64(recalibration_runtime)})
-p.recvuntil(b'Input rebased control packet: ')
+payload = flat({72: p64(recalibration_runtime)})
+p.recvuntil(b'Input relocated control packet: ')
 p.send(payload)
 print(p.recvall().decode(errors='replace'))
 ```
@@ -1185,12 +1210,51 @@ then `./stack1-64` is resolved relative to the **current working directory**, no
 
 This becomes even more important later because the execution environment can affect memory layout, especially addresses on the stack.
 
-`stack2g-64` is different: its live target is a remote service. Download and
-extract the provided archive so your exploit can load `./stack2-64` for symbol
-offsets, but connect to the host and port on the problem page with pwntools
-`remote`. Keep that connection open from the diagnostics leak through the
-function-pointer overwrite. You do not need to log into Shell 2 or enter its
-protected challenge directory.
+Both graduate Stack 2 challenges are remote services on Shell 2. Download and
+extract the archive so your exploit can analyze the matching local binary, but
+connect to the host and port on the problem page with pwntools `remote`.
+`stack2g-64` uses stable non-PIE code addresses. For `stack2g-pie-64`, keep the
+connection open from the diagnostics leak through the function-pointer
+overwrite because the leak belongs to that process. You do not need to log into
+Shell 2 or enter its protected challenge directory.
+
+## `stack3`: Saved Return Addresses and Alignment
+
+### Lecture concept map
+
+* compiler-generated stack frames and irregular local-array sizes
+* saved `rbp`, saved `rip`, `leave`, and `ret`
+* `cyclic`, `cyclic_find`, and disassembly-based offset recovery
+* the SysV x86-64 stack-alignment requirement
+* normal function entry versus interior entry after `push rbp`
+* fake saved-`rbp` words in a multi-function return chain
+
+`stack3g-64` moves the corruption target from an adjacent function pointer to
+the saved return address. The source declares an 89-byte local array, but the
+compiler reserves a 96-byte local frame. The saved `rip` is therefore 104 bytes
+from the start of the input. Recover that offset from a cyclic crash and confirm
+it from the function prologue; do not calculate it by adding eight to the array
+size.
+
+The repair routine begins with the usual one-byte `push rbp`. A normal `call`
+would enter the function with the stack state that this prologue expects, but
+an overwritten `ret` reaches it with a different alignment. Returning to the
+first instruction repeats the push and causes the routine's aligned `movaps`
+store to fault. Enter immediately after `push rbp`; the remaining prologue then
+constructs an aligned frame and reaches the flag-reading body.
+
+Trace the stack a word at a time:
+
+```text
+vulnerable leave -> vulnerable ret -> target interior entry
+```
+
+The Dead Air companion extends the same mechanism to two functions. The first
+opens the flag file through shared global state and returns to the second, which
+reads and transmits it. Each interior entry still executes `leave` before its
+`ret`, so the payload needs a fake saved-`rbp` word for each borrowed frame.
+Recover Dead Air's different overwrite distance from its binary rather than
+copying the lecture value.
 
 ## A Practical Exploit-Development Workflow
 
@@ -1292,8 +1356,12 @@ This note is most directly useful for:
   integrity field.
 * `stack1g-64`: an exact environment-variable overwrite built from explicit
   bytes.
-* `stack2g-64`: function-pointer control-flow hijacking with leak-assisted PIE
-  rebasing.
+* `stack2g-64`: source-withheld Ghidra analysis and function-pointer
+  control-flow hijacking against a stable non-PIE target.
+* `stack2g-pie-64`: function-pointer control-flow hijacking with leak-assisted
+  PIE rebasing.
+* `stack3g-64`: a saved-return-address overwrite with stack-aligned interior
+  function entry.
 
 It also sets up:
 
@@ -1301,9 +1369,11 @@ It also sets up:
   with a runtime-sized layout and timeout.
 * `stack2g-warp-drive`: source-withheld Ghidra analysis followed by
   leak-assisted PIE rebasing.
+* `stack3g-dead-air`: source-withheld frame recovery and a two-function return
+  chain.
 
-The next set of notes on stack frames and return addresses will continue with
-the saved-return-address challenges after that sequence has been updated.
+The later stack challenges build from these return-address and alignment
+mechanics toward longer code-reuse sequences.
 
 ## What Comes Next?
 
