@@ -205,70 +205,6 @@ This keeps input construction in the exploit script and makes the distinction
 between Python text and bytes explicit. Prefer byte-oriented exploit code over
 shell quoting tricks once a payload contains packed values.
 
-### Recovering a structure layout from debug types
-
-`stack1r-transponder` removes the source-level layout but retains the compiler's
-debug type information. This is a GDB exercise rather than an assembly-reading
-exercise. The following commands are useful for exploring names and types that
-the compiler recorded:
-
-```gdb
-info functions
-break FUNCTION
-info args
-whatis EXPRESSION
-ptype /o TYPE-OR-EXPRESSION
-p sizeof(EXPRESSION)
-```
-
-Start by searching the available function names for terms related to the data
-the program receives. A breakpoint at a relevant function lets `info args`
-show the names and values of its arguments. Use `whatis` to determine what those
-arguments point to, then experiment with `ptype /o` and `sizeof` on the types
-and expressions you discover.
-
-The `/o` form of `ptype` can report member offsets, member sizes, and
-compiler-inserted alignment holes. Draw the entire object before constructing a
-payload. You can test the drawing by printing member addresses and subtracting
-the object's base address. Do not assume that adjacent declarations imply
-adjacent bytes; a compiler may insert padding to satisfy alignment
-requirements. `volatile` affects accesses to an object, not the placement of
-structure members.
-
-GDB can also display one location through several interpretations. Useful
-commands and format letters include:
-
-```gdb
-p/x EXPRESSION
-x/Nbx ADDRESS
-x/Ncb ADDRESS
-```
-
-Choose an integer or union member in the packet and compare these views. The
-memory does not change when GDB displays it as a hexadecimal integer,
-individual bytes, or characters.
-
-### Receiving changing values with pwntools
-
-A pwntools process or remote connection is a tube. Tube receive methods let an
-exploit synchronize with program output instead of relying on fixed delays:
-
-* `recvuntil(marker)` consumes through a chosen byte string;
-* `recvline()` consumes through the next newline; and
-* both methods return `bytes`, which can be stripped, split, or passed to
-  `int(..., 16)` when they contain hexadecimal text.
-
-Experiment with these methods against a local process and print their return
-values so that you can see which delimiters they consume. For a repeated
-protocol, identify the stable labels and the changing fields, then receive each
-round before constructing its payload.
-
-The transponder accepts fixed-size binary frames. Review the difference between
-`send()` and `sendline()` and account for any byte a helper appends. A byte left
-on the connection after one frame becomes part of the next frame. Record the
-GDB-derived layout before constructing each frame with `p16()`, `p32()`, and
-`flat()`.
-
 ## `stack2`: Function Pointers and Control Flow
 
 ### Lecture concept map
@@ -347,6 +283,43 @@ not a collection of guessed constants.
 
 Use the Ghidra Fundamentals note to analyze this source-provided binary, then
 apply the same process to `stack2r-warp-drive`, where the source is withheld.
+
+### Independent Ghidra Practice: Transponder
+
+Release `stack1r-transponder` only after students have learned the Ghidra
+workflow. The source is withheld, but the binary retains function names and
+debug types. Use Ghidra to locate the packet-validation function and record
+each required value and relationship from the decompiler. Confirm important
+comparisons in the Listing.
+
+GDB provides a separate view of the packet's concrete layout:
+
+```gdb
+info functions packet
+break receive_packet
+run
+info args
+whatis packet
+ptype /o *packet
+p sizeof(*packet)
+```
+
+The `/o` form of `ptype` reports member offsets, sizes, and compiler-inserted
+alignment holes. Verify offsets by subtracting member addresses from the object
+base. The following commands let you compare an integer or union member as a
+hexadecimal value, individual bytes, and characters:
+
+```gdb
+p/x EXPRESSION
+x/Nbx ADDRESS
+x/Ncb ADDRESS
+```
+
+After recovering both the validation contract and packet layout, parse each
+round's changing values with `recvuntil()` and `recvline()`. Construct the
+fixed-size packet with `p16()`, `p32()`, and `flat()`. Use `send()` rather than
+`sendline()` because an appended newline becomes the first byte of the next
+fixed-length frame.
 
 ## Practical Exploit-Development Workflow
 

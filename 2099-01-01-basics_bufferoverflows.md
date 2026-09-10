@@ -48,15 +48,17 @@ during lecture.
    in pwntools.
 4. `stack2g-64`: use Ghidra to recover a source-withheld structure, calculate
    its padded function-pointer offset, and redirect a stable non-PIE pointer.
-5. `stack2g-pie-64`: distinguish ELF offsets from runtime addresses, recover a
+5. `stack1r-transponder`: independently use Ghidra to recover a validation
+   contract and GDB/DWARF to recover a padded packet layout.
+6. `stack2g-pie-64`: distinguish ELF offsets from runtime addresses, recover a
    PIE base from a leak, and derive the recalibration function in the same
    process.
-6. `stack2g-warp-drive`: independently combine Ghidra analysis with
+7. `stack2g-warp-drive`: independently combine Ghidra analysis with
    leak-assisted PIE rebasing.
-7. `stack3g-64`: calculate a saved-return-address offset and preserve stack
+8. `stack3g-64`: calculate a saved-return-address offset and preserve stack
    alignment through interior function entry.
-8. `stack3g-dead-air`: independently recover a different frame layout and
-   return through two functions in order.
+9. `stack3g-dead-air`: independently recover a different frame layout and
+   return through two alignment-sensitive functions in order.
 
 The expected deliverable is a repeatable Python exploit script, not a one-off
 terminal command.
@@ -1008,6 +1010,20 @@ We will discuss all of these defenses in more detail later. The second Stack 2
 lecture changes one of them: `stack2g-pie-64` enables PIE and adds an
 information leak.
 
+### Independent Ghidra Practice: Transponder
+
+Before adding PIE and ASLR, Transponder asks you to apply the Ghidra workflow
+from `stack2g-64` independently. Its source is withheld, but the binary retains
+function names and debug types. Use Ghidra to recover the packet-validation
+contract, then use GDB's `ptype /o` output and member addresses to recover the
+packet's exact layout and padding. The decompiler tells you what relationships
+must hold; GDB tells you where to place the corresponding bytes.
+
+Transponder also revisits the exact overwrites from Stack 1 through a changing
+three-round protocol. Parse each round with pwntools, encode its values with
+`p16()` and `p32()`, construct the fixed-size packet with `flat()`, and account
+for the difference between `send()` and `sendline()`.
+
 ## PIE and ASLR: The Short Version
 
 **Address Space Layout Randomization (ASLR)** changes where important regions of a process are placed in virtual memory.
@@ -1243,12 +1259,20 @@ from the start of the input. Recover that offset from a cyclic crash and confirm
 it from the function prologue; do not calculate it by adding eight to the array
 size.
 
-The repair routine begins with the usual one-byte `push rbp`. A normal `call`
-would enter the function with the stack state that this prologue expects, but
-an overwritten `ret` reaches it with a different alignment. Returning to the
-first instruction repeats the push and causes the routine's aligned `movaps`
-store to fault. Enter immediately after `push rbp`; the remaining prologue then
-constructs an aligned frame and reaches the flag-reading body.
+This is the same general control-flow goal as Stack 2, but the vulnerable object
+does not contain an explicit function pointer. The `call` instruction that
+entered `receive_relay_packet` saved its return address on the stack. The
+function's compiler-generated `leave` and `ret` epilogue later restores the
+frame and consumes that address.
+
+The repair routine begins with the usual one-byte `push rbp` and then calls
+`printf` with a floating-point argument. A normal `call` would provide the stack
+alignment expected by that prologue. An overwritten `ret` does not. Returning
+to the first instruction repeats the push and causes glibc's aligned
+XMM-register stores to fault on native x86-64. Enter immediately after
+`push rbp`; the remaining compiler-generated prologue then makes the library
+call with the correct alignment. The challenge uses ordinary C and the pinned
+Ubuntu 22.04 libc rather than a synthetic assembly alignment check.
 
 Trace the stack a word at a time:
 
@@ -1259,9 +1283,9 @@ vulnerable leave -> vulnerable ret -> target interior entry
 The Dead Air companion extends the same mechanism to two functions. The first
 opens the flag file through shared global state and returns to the second, which
 reads and transmits it. Each interior entry still executes `leave` before its
-`ret`, so the payload needs a fake saved-`rbp` word for each borrowed frame.
-Recover Dead Air's different overwrite distance from its binary rather than
-copying the lecture value.
+`ret`, so the payload needs a fake saved-`rbp` word before the next return
+address. Recover Dead Air's different overwrite distance from its binary rather
+than copying the lecture value.
 
 ## A Practical Exploit-Development Workflow
 
@@ -1374,10 +1398,12 @@ It also sets up:
 
 * `stack0g-guessdown`: the same early questions in a remote black-box setting
   with a runtime-sized layout and timeout.
+* `stack1r-transponder`: independent Ghidra recovery of a validation contract,
+  GDB/DWARF structure recovery, and fixed-size protocol parsing.
 * `stack2g-warp-drive`: source-withheld Ghidra analysis followed by
   leak-assisted PIE rebasing.
-* `stack3g-dead-air`: source-withheld frame recovery and a two-function return
-  chain.
+* `stack3g-dead-air`: source-withheld frame recovery and an alignment-correct
+  two-function return chain.
 
 The later stack challenges build from these return-address and alignment
 mechanics toward longer code-reuse sequences.

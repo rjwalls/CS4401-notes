@@ -20,16 +20,23 @@ and the compiler inserts padding, so calculate the offset with `cyclic`,
 `cyclic_find`, GDB/GEF, and disassembly. Do not reuse an offset from Stack 0,
 Stack 1, or Stack 2.
 
-The challenge also makes stack alignment observable. Returning to the normal
-entry of the repair function repeats its initial `push rbp` and causes an
-alignment-sensitive instruction to fail. Entering immediately after that push
-preserves the alignment expected by the remaining prologue. This introduces
-interior function entry without requiring gadget searching.
+Stack 2 overwrote a function pointer that the program declared explicitly.
+Stack 3 has no such field. The `call` instruction that enters the vulnerable
+function saves a return address on the stack, and the compiler-generated
+`leave` and `ret` epilogue later consumes it. The exploit redirects that return
+to an otherwise unused C function.
+
+The target function calls `printf` with a floating-point argument. Returning to
+its normal entry produces the wrong alignment for that call and faults in
+glibc's aligned XMM-register stores on native x86-64. Enter immediately after
+the compiler-generated `push rbp` so the rest of the ordinary C function runs
+with the expected alignment.
 
 `stack3g-dead-air` is the companion challenge. It withholds source and requires
 you to recover a different stack-frame layout, then return through two complete
-functions in order. Model each `leave` and `ret` explicitly, including the fake
-saved-`rbp` words consumed between return addresses.
+functions in order. Entering each function after `push rbp` preserves its stack
+alignment, but also requires a fake saved-`rbp` word for the first function's
+`leave` before its `ret` can reach the second function.
  
 
 #### Defining Buffers
