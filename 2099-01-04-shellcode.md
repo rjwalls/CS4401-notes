@@ -26,8 +26,9 @@ The Stack 4 lecture sequence divides the material into three steps:
    and `int 0x80`.
 
 Each lecture problem has an instructor binary and multiple student binaries.
-The exploit method is the same, but the saved-return offset differs. Recover
-the value from your assigned artifact rather than copying the lecture value.
+The exploit method is the same, but the compiler-generated saved-return offset
+differs. Recover the value from your assigned artifact rather than copying the
+lecture value.
 
 ### Shellcode is machine code
 
@@ -70,12 +71,13 @@ rdx = count
 syscall
 ```
 
-The first Stack 4 challenge supplies an already-open flag descriptor and
-writable scratch space in registers. This keeps the first payload focused on
-the `read` and `write` conventions. Its sandbox permits only `read`, `write`,
-and process termination. A stock shell-spawning payload or a payload that
-tries to open the flag therefore fails even if its control-flow overwrite is
-correct.
+The first Stack 4 challenge records an already-open flag descriptor, writable
+scratch address, and scratch size in a C `repair_context` structure. The
+shellcode loads those fields before making its `read` and `write` system calls.
+This is ordinary program state rather than a private register convention. Its
+sandbox permits only `read`, `write`, and process termination. A stock
+shell-spawning payload or a payload that tries to open the flag therefore fails
+even if its control-flow overwrite is correct.
 
 ### Avoiding null bytes
 
@@ -93,6 +95,13 @@ immediates include clearing a register with `xor`, writing only the low byte,
 and using `inc` or another arithmetic instruction. These are encoding choices,
 not different system-call semantics.
 
+The address of a non-PIE global may itself contain a zero byte when encoded as
+an immediate. One solution is to shift the desired address left by eight bits,
+replace the unused low byte with a nonzero value, load that encoded integer,
+and shift the register right by eight bits at runtime. Inspect the resulting
+bytes and arithmetic rather than assuming that an address written in assembly
+will survive the environment-variable input path.
+
 Null bytes in a packed saved-return address are a separate issue. The Stack 4
 problems accept the overwrite through a raw input operation, so the packed
 address may contain nulls even though `REPAIR_CODE` may not.
@@ -101,9 +110,11 @@ address may contain nulls even though `REPAIR_CODE` may not.
 
 An executable stack or executable environment does not redirect control flow
 by itself. The exploit must still calculate the saved-return offset and replace
-the saved instruction pointer with the shellcode address. Use `checksec` to
-inspect the relevant protections and use a cyclic pattern to measure the
-offset.
+the saved instruction pointer with the shellcode address. In the lecture
+binaries, an ordinary C function calls `read()` with more bytes than its local
+command array can hold; the pinned compiler generates the frame and `ret` that
+the exploit corrupts. Use `checksec` to inspect the relevant protections and
+use a cyclic pattern to measure the offset.
 
 The first Stack 4 problem discloses the exact address of `REPAIR_CODE`. This
 removes address guessing from the first shellcoding exercise. The student and
@@ -134,10 +145,12 @@ system-call number in `eax`, place arguments in `ebx`, `ecx`, `edx`, `esi`,
 `edi`, and `ebp`, and execute `int 0x80`. Addresses and saved instruction
 pointers are four bytes, so use `p32()` or configure `flat()` for 32-bit words.
 
-`stack4g-32` supplies the same logical state as the first x86-64 exercise. The
-work is to translate a known read/write algorithm, not to learn a new payload
-and a stack pivot at the same time. Compare the final i386 bytes and disassembly
-with the x86-64 version.
+`stack4g-32` supplies the same logical repair-context state as the first x86-64
+exercise. The structure fields and pointers are now four bytes, and the
+compiler generates an ordinary i386 stack frame around the vulnerable
+`read()`. The work is to translate a known read/write algorithm, not to learn a
+new payload and a stack pivot at the same time. Compare the final i386 bytes
+and disassembly with the x86-64 version.
 
 ### Debugging
 
@@ -157,10 +170,12 @@ debugging stop, but remove it from the submitted payload.
 ### After the lecture sequence
 
 `Change of Address` combines the established i386 payload with an ECX-based
-stack pivot and an address sled. `Life Support` removes the usable stack and
-requires RIP-relative continuation addresses through a trusted syscall
-gateway. `Wrong Number` examines a seccomp filter that checks syscall numbers
-without checking the syscall architecture.
+stack pivot and an address sled. Its pivot is the realignment epilogue generated
+by GCC for an ordinary C function that must accept an older caller's stack
+alignment while maintaining a 16-byte-aligned local buffer. `Life Support`
+removes the usable stack and requires RIP-relative continuation addresses
+through a trusted syscall gateway. `Wrong Number` examines a seccomp filter
+that checks syscall numbers without checking the syscall architecture.
 
 After you can explain the handwritten payload and its encodings, pwntools
 `shellcraft` becomes a useful source of candidate shellcode. Disassemble and
