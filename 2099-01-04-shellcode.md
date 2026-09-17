@@ -19,7 +19,7 @@ but we will introduce it only after constructing and inspecting these payloads.
 The Stack 4 lecture sequence divides the material into three steps:
 
 1. `stack4g-64` introduces handwritten x86-64 shellcode and null-byte
-   restrictions while providing an exact code address.
+   restrictions while providing an exact payload address.
 2. `stack4g-sled-64` reuses the same payload and introduces address uncertainty
    and NOP sleds.
 3. `stack4g-32` translates the established payload to i386 registers, `p32()`,
@@ -71,13 +71,13 @@ rdx = count
 syscall
 ```
 
-The first Stack 4 challenge records an already-open flag descriptor, writable
-scratch address, and scratch size in a C `repair_context` structure. The
-shellcode loads those fields before making its `read` and `write` system calls.
-This is ordinary program state rather than a private register convention. Its
-sandbox permits only `read`, `write`, and process termination. A stock
-shell-spawning payload or a payload that tries to open the flag therefore fails
-even if its control-flow overwrite is correct.
+The first Stack 4 challenge permits only `read`, `write`, and process
+termination. Before deciding what those operations can accomplish, inspect the
+setup performed before the policy takes effect and the ordinary global state
+the program retains. A restricted process may already hold resources that
+remain useful after a policy prevents it from acquiring new ones. A stock
+shell-spawning payload does not solve this problem even if its control-flow
+overwrite is correct.
 
 ### Avoiding null bytes
 
@@ -104,7 +104,7 @@ will survive the environment-variable input path.
 
 Null bytes in a packed saved-return address are a separate issue. The Stack 4
 problems accept the overwrite through a raw input operation, so the packed
-address may contain nulls even though `REPAIR_CODE` may not.
+address may contain nulls even though `MAINTENANCE_PAYLOAD` may not.
 
 ### Redirecting execution
 
@@ -116,7 +116,8 @@ command array can hold; the pinned compiler generates the frame and `ret` that
 the exploit corrupts. Use `checksec` to inspect the relevant protections and
 use a cyclic pattern to measure the offset.
 
-The first Stack 4 problem discloses the exact address of `REPAIR_CODE`. This
+The first Stack 4 problem discloses the exact address of
+`MAINTENANCE_PAYLOAD`. This
 removes address guessing from the first shellcoding exercise. The student and
 instructor binaries have different offsets, so the lecture payload still has
 to be adapted to the assigned binary.
