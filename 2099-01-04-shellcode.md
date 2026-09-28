@@ -20,15 +20,17 @@ The Stack 4 lecture sequence divides the material into three steps:
 
 1. `stack4g-64` introduces handwritten x86-64 shellcode and null-byte
    restrictions while providing an exact payload address.
-2. `stack4g-sled-64` reuses the same payload and introduces address uncertainty
-   and NOP sleds.
+2. `stack4g-sled-64` introduces pwntools-generated shellcode, environment
+   placement, address uncertainty, and NOP sleds.
 3. `stack4g-32` translates the established payload to i386 registers, `p32()`,
    and `int 0x80`.
 
 Each lecture problem has an instructor binary and multiple student binaries.
-The exploit method is the same, but the compiler-generated saved-return offset
-differs. Recover the value from your assigned artifact rather than copying the
-lecture value.
+Most of these binaries vary the compiler-generated saved-return offset. The
+sled challenge instead keeps its overwrite deliberately tiny; its return target
+depends on the startup environment of the user and invocation running it.
+Recover values from your assigned artifact and execution environment rather
+than copying them from the lecture.
 
 ### Shellcode is machine code
 
@@ -129,11 +131,20 @@ next instruction. A sequence of these instructions forms a **NOP sled**. If
 control flow lands anywhere in the sled, execution proceeds through the
 remaining NOPs and reaches the payload.
 
-`stack4g-sled-64` reports a lower bound that is between zero and 255 bytes
-below the real environment address. Placing a 256-byte NOP sled before the
-previous payload creates a range of valid targets. Work out which address is
-inside that sled for every possible reported error rather than repeatedly
-guessing stack addresses.
+`stack4g-sled-64` reads only 24 bytes into an 8-byte local buffer. This reaches
+saved `rip`, but the 16 bytes before it cannot hold the pwntools-generated
+`cat("flag.txt")` payload. The intended exploit places a 64 KiB NOP sled and
+the shellcode in an environment variable. The challenge program does not read
+that variable by name; the operating system places arguments and environment
+strings in the initial stack mapping when it creates the process.
+
+Use GDB to inspect the approximate address of the environment payload. The
+address observed under the debugger may differ from an ordinary launch because
+the executable path, arguments, debugger, and surrounding environment all
+affect the initial stack layout. Aim near the middle of the sled so that these
+ordinary differences do not require an exact address. Shell 1 disables ASLR,
+which keeps the uncertainty small enough for this technique; a NOP sled does
+not defeat full 64-bit ASLR.
 
 NOP sleds compensate for bounded address uncertainty. They do not correct an
 incorrect saved-return offset, a non-executable target page, or invalid
@@ -178,8 +189,8 @@ removes the usable stack and requires RIP-relative continuation addresses
 through a trusted syscall gateway. `Wrong Number` examines a seccomp filter
 that checks syscall numbers without checking the syscall architecture.
 
-After you can explain the handwritten payload and its encodings, pwntools
-`shellcraft` becomes a useful source of candidate shellcode. Disassemble and
-inspect generated payloads before using them; generated code may invoke a
-forbidden system call, contain bytes rejected by the input path, or rely on
-state the target does not provide.
+After you can explain the handwritten payload and its encodings from
+`stack4g-64`, the sled challenge uses pwntools `shellcraft` to generate the
+flag-reading payload. Disassemble and inspect generated payloads before using
+them; generated code may invoke an unavailable system call, contain bytes
+rejected by the input path, or rely on state the target does not provide.
