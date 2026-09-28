@@ -16,9 +16,10 @@ separate set of notes.
 
 `stack3g-64` applies the stack-frame material in this note to a saved return
 address. Its local array is not the same size as the earlier challenge arrays,
-and the compiler inserts padding, so calculate the offset with `cyclic`,
-`cyclic_find`, GDB/GEF, and disassembly. Do not reuse an offset from Stack 0,
-Stack 1, or Stack 2.
+and the compiler inserts padding, so calculate the offset from the stack frame
+in GDB/GEF. Disassemble the vulnerable function, locate the instruction that
+forms the array address relative to `rbp`, and add eight because saved `rip` is
+stored at `rbp + 8`. Do not reuse an offset from Stack 0, Stack 1, or Stack 2.
 
 Stack 2 overwrote a function pointer that the program declared explicitly.
 Stack 3 has no such field. The `call` instruction that enters the vulnerable

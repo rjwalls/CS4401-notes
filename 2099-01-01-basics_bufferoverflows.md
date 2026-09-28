@@ -1247,7 +1247,7 @@ Shell 2 or enter its protected challenge directory.
 
 * compiler-generated stack frames and irregular local-array sizes
 * saved `rbp`, saved `rip`, `leave`, and `ret`
-* `cyclic`, `cyclic_find`, and disassembly-based offset recovery
+* GDB frame inspection and disassembly-based offset recovery
 * the SysV x86-64 stack-alignment requirement
 * normal function entry versus interior entry after `push rbp`
 * fake saved-`rbp` words in a multi-function return chain
@@ -1255,7 +1255,8 @@ Shell 2 or enter its protected challenge directory.
 `stack3g-64` moves the corruption target from an adjacent function pointer to
 the saved return address. The source declares an 89-byte local array, but the
 compiler reserves a 96-byte local frame. The saved `rip` is therefore 104 bytes
-from the start of the input. Recover that offset from a cyclic crash and confirm
+from the start of the input. Recover that offset from the compiler-generated
+frame layout in GDB and confirm
 it from the function prologue; do not calculate it by adding eight to the array
 size.
 
