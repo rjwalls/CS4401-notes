@@ -3,7 +3,7 @@ title: "Lecture Notes: The Basics of Shellcoding"
 date: 2020-01-04 03:00:00
 categories: notes lecture
 layout: post
-challenges: stack4g-64 stack4g-sled-64 stack4g-32
+challenges: stack4g-64 stack4g-sled-64 stack4g-stage-zero-64 stack4g-32
 ---
 
 A code-injection exploit supplies machine instructions as data and redirects
@@ -16,19 +16,22 @@ the connection among assembly instructions, encoded bytes, system-call
 conventions, and input restrictions visible. Pwntools `shellcraft` is useful,
 but we will introduce it only after constructing and inspecting these payloads.
 
-The Stack 4 lecture sequence divides the material into three steps:
+The Stack 4 lecture sequence divides the material into four steps:
 
 1. `stack4g-64` introduces handwritten x86-64 shellcode and null-byte
    restrictions while providing an exact payload address.
-2. `stack4g-sled-64` introduces pwntools-generated shellcode, environment
-   placement, address uncertainty, and NOP sleds.
-3. `stack4g-32` translates the established payload to i386 registers, `p32()`,
+2. `stack4g-sled-64` introduces stack-use-after-return, pwntools-generated
+   shellcode, environment placement, address uncertainty, and NOP sleds.
+3. `stack4g-stage-zero-64` uses the same stale callback in a remote service,
+   where an eight-byte first stage must read the complete payload.
+4. `stack4g-32` translates the established payload to i386 registers, `p32()`,
    and `int 0x80`.
 
 Each lecture problem has an instructor binary and multiple student binaries.
 Most of these binaries vary the compiler-generated saved-return offset. The
-sled challenge instead keeps its overwrite deliberately tiny; its return target
-depends on the startup environment of the user and invocation running it.
+sled and Stage Zero challenges instead use two overlapping 16-byte stack
+objects. The sled target depends on the startup environment of the user and
+invocation running it, while Stage Zero discloses its remote workspace.
 Recover values from your assigned artifact and execution environment rather
 than copying them from the lecture.
 
@@ -111,12 +114,12 @@ address may contain nulls even though `MAINTENANCE_PAYLOAD` may not.
 ### Redirecting execution
 
 An executable stack or executable environment does not redirect control flow
-by itself. The exploit must still calculate the saved-return offset and replace
-the saved instruction pointer with the shellcode address. In the lecture
-binaries, an ordinary C function calls `read()` with more bytes than its local
-command array can hold; the pinned compiler generates the frame and `ret` that
-the exploit corrupts. Use `checksec` to inspect the relevant protections and
-use a cyclic pattern to measure the offset.
+by itself. In `stack4g-64`, the exploit must still calculate the saved-return
+offset and replace the saved instruction pointer with the shellcode address.
+An ordinary C function calls `read()` with more bytes than its local command
+array can hold; the pinned compiler generates the frame and `ret` that the
+exploit corrupts. Use `checksec` to inspect the relevant protections and use a
+cyclic pattern to measure the offset.
 
 The first Stack 4 problem discloses the exact address of
 `MAINTENANCE_PAYLOAD`. This
@@ -131,8 +134,15 @@ next instruction. A sequence of these instructions forms a **NOP sled**. If
 control flow lands anywhere in the sled, execution proceeds through the
 remaining NOPs and reaches the payload.
 
-`stack4g-sled-64` reads only 24 bytes into an 8-byte local buffer. This reaches
-saved `rip`, but the 16 bytes before it cannot hold the pwntools-generated
+`stack4g-sled-64` uses a different control-flow bug. One function returns the
+address of a 16-byte local repair record. After that function returns, a
+diagnostic function reuses the same stack slot for a different 16-byte
+structure. The second eight-byte field of the diagnostic record overlaps the
+expired repair callback. Queueing prepare, diagnose, and run therefore lets the
+diagnostic input supply a callback address without overwriting a saved return
+address.
+
+The eight-byte command field is too small for the pwntools-generated
 `cat("flag.txt")` payload. The intended exploit places a 64 KiB NOP sled and
 the shellcode in an environment variable. The challenge program does not read
 that variable by name; the operating system places arguments and environment
@@ -149,6 +159,25 @@ not defeat full 64-bit ASLR.
 NOP sleds compensate for bounded address uncertainty. They do not correct an
 incorrect saved-return offset, a non-executable target page, or invalid
 shellcode.
+
+### Stage Zero loaders
+
+A remote service controls its own environment, so the environment-variable
+payload from the local sled exercise is not available to the student.
+`stack4g-stage-zero-64` retains the same operation sequence and overlapping
+structures but discloses the diagnostic workspace for the current connection.
+The leak supplies the address at which the eight-byte first stage begins
+executing.
+
+The callback receives the input descriptor in `rdi`, a separate stack staging
+area in `rsi`, and its capacity in `rdx`. The first stage has only eight bytes.
+It pushes `rsi` to
+save the staging address, clears `rax` to select `read`, executes `syscall`,
+and uses `ret` to load the saved address into `rip` after the second stage
+arrives. The final two bytes are padding.
+
+The second transmission contains the complete flag-reading payload. This small
+first-stage program is commonly called a read stager or Stage Zero loader.
 
 ### i386 shellcode
 
@@ -190,7 +219,8 @@ through a trusted syscall gateway. `Wrong Number` examines a seccomp filter
 that checks syscall numbers without checking the syscall architecture.
 
 After you can explain the handwritten payload and its encodings from
-`stack4g-64`, the sled challenge uses pwntools `shellcraft` to generate the
-flag-reading payload. Disassemble and inspect generated payloads before using
-them; generated code may invoke an unavailable system call, contain bytes
-rejected by the input path, or rely on state the target does not provide.
+`stack4g-64`, the sled and Stage Zero challenges use pwntools `shellcraft`
+to generate the complete flag-reading payload. Disassemble and inspect
+generated payloads before using them; generated code may invoke an unavailable
+system call, contain bytes rejected by the input path, or rely on state the
+target does not provide.
