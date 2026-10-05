@@ -24,16 +24,18 @@ The Stack 4 lecture sequence divides the material into four steps:
    shellcode, environment placement, address uncertainty, and NOP sleds.
 3. `stack4g-stage-zero-64` uses the same stale callback in a remote service,
    where an eight-byte first stage must read the complete payload.
-4. `stack4g-32` translates the established payload to i386 registers, `p32()`,
-   and `int 0x80`.
+4. `stack4g-32` moves to i386 shellcode and introduces an indexed off-by-one,
+   a partial saved-frame-pointer overwrite, and a `leave`-based stack pivot
+   under ASLR.
 
 Each lecture problem has an instructor binary and multiple student binaries.
-Most of these binaries vary the compiler-generated saved-return offset. The
-sled and Stage Zero challenges instead use two overlapping 16-byte stack
-objects. The sled target depends on the startup environment of the user and
-invocation running it, while Stage Zero discloses its remote workspace.
-Recover values from your assigned artifact and execution environment rather
-than copying them from the lecture.
+The first challenge varies its compiler-generated saved-return offset. The
+sled and Stage Zero challenges use two overlapping 16-byte stack objects. The
+32-bit challenge varies its workspace and route-table sizes. The sled target
+depends on the startup environment of the user and invocation running it,
+while Stage Zero discloses its remote workspace. Recover values from your
+assigned artifact and execution environment rather than copying them from the
+lecture.
 
 ### Shellcode is machine code
 
@@ -186,12 +188,31 @@ system-call number in `eax`, place arguments in `ebx`, `ecx`, `edx`, `esi`,
 `edi`, and `ebp`, and execute `int 0x80`. Addresses and saved instruction
 pointers are four bytes, so use `p32()` or configure `flat()` for 32-bit words.
 
-`stack4g-32` supplies the same logical repair-context state as the first x86-64
-exercise. The structure fields and pointers are now four bytes, and the
-compiler generates an ordinary i386 stack frame around the vulnerable
-`read()`. The work is to translate a known read/write algorithm, not to learn a
-new payload and a stack pivot at the same time. Compare the final i386 bytes
-and disassembly with the x86-64 version.
+`stack4g-32` runs on the ASLR-enabled shell and does not disclose its stack
+workspace. The program safely reads generated i386 shellcode into an
+executable local array. The bug is instead an indexed write to a route-status
+array: the check permits the first index beyond the end of the array. With the
+compiler-generated layout used by the supplied binary, that one-byte write
+clears the low byte of the caller's saved `ebp`.
+
+This partial overwrite preserves the randomized high bytes of the stack
+address. When the caller later executes `leave`, the modified frame pointer
+pivots `esp` into the diagnostic workspace. The exact page-relative landing
+position is not disclosed, so the end of the workspace contains repeated fake
+frames rather than one assumed stack address.
+
+The vulnerable helper also returns the real workspace pointer. The i386 ABI
+places that return value in `eax`. A separate callback helper, written as an
+ordinary C indirect call, causes the pinned compiler to emit a `call eax`
+instruction. The executable is non-PIE, so the instruction has a stable
+address even though the stack does not. The fake frames make `ret` reach that
+instruction, and `call eax` then transfers control to the shellcode at the
+randomized workspace address.
+
+This sequence adds several GDB questions beyond translating system-call
+numbers. Locate the route array relative to `ebp`, determine which index
+reaches the saved frame pointer, trace both function epilogues, confirm the
+return value in `eax`, and find the indirect call in the executable text.
 
 ### Debugging
 
@@ -199,6 +220,8 @@ Use GDB/GEF to inspect the process immediately before the overwritten `ret`,
 at the first shellcode instruction, and before each system call. Check:
 
 - the saved instruction-pointer offset;
+- the saved frame pointer and the effect of `leave` when the challenge uses a
+  pivot;
 - the target page's execute permission;
 - the actual shellcode bytes in memory;
 - system-call numbers and argument registers; and
